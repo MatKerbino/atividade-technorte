@@ -1,8 +1,10 @@
 # TechNorte: microsserviços com API Gateway, sem código de aplicação
 
-Protótipo da atividade prática "Arquitetura Orientada a Microsserviços com API Gateway" (UEPA). A rede de lojas TechNorte separa o catálogo de produtos do módulo de pedidos e unifica o acesso por um API Gateway.
+Protótipo da atividade prática "Arquitetura Orientada a Microsserviços com API Gateway" (UEPA). A rede de lojas TechNorte separa o catálogo de produtos do módulo de pedidos, e todo acesso externo passa por um API Gateway.
 
-O diferencial: não há nenhuma linha de código de aplicação. Tudo o que seria escrito numa linguagem de programação é feito por serviços gerenciados da AWS, configurados com Terraform e executados no LocalStack, na máquina local.
+O projeto não tem código de aplicação. Validação, consultas, controle de estoque e criação de pedidos ficam a cargo de serviços gerenciados da AWS, configurados com Terraform. Tudo roda no LocalStack, na máquina local.
+
+Os slides da apresentação estão em `docs/apresentacao-technorte.pdf`.
 
 ## Arquitetura
 
@@ -14,9 +16,9 @@ O diferencial: não há nenhuma linha de código de aplicação. Tudo o que seri
 
 ![Arquitetura](docs/arquitetura.png)
 
-Cada serviço é um módulo Terraform com a sua tabela, o seu papel IAM e as suas rotas. As dependências de cada módulo ficam no seu `versions.tf`.
+Cada serviço é um módulo Terraform com tabela, papel IAM e rotas próprios. As dependências de cada módulo ficam no `versions.tf` dele.
 
-O que substituiu o código:
+A tabela abaixo mostra que recurso da AWS faz o trabalho que antes estaria em código:
 
 | Responsabilidade | Recurso da AWS |
 |---|---|
@@ -46,6 +48,10 @@ Um pedido de 2 teclados devolve:
 {"id":1,"produtoId":1,"produto":"Teclado","quantidade":2,"total":500}
 ```
 
+O diagrama de sequência abaixo mostra a criação de um pedido com os casos 201, 404, 409 e 503.
+
+![Fluxo do pedido](docs/sequencia.png)
+
 ## Rodar no LocalStack
 
 Precisa de Docker e Terraform.
@@ -54,9 +60,9 @@ Precisa de Docker e Terraform.
 ./local.sh
 ```
 
-O script sobe o LocalStack 4.14.0 (a última versão que roda sem conta), aplica o Terraform, roda os 17 testes e mostra o endereço da API, no formato `http://ID.execute-api.localhost.localstack.cloud:3000/api`. Abra esse endereço no navegador para usar o front. Para desligar, rode `./local.sh parar`.
+O script sobe o LocalStack 4.14.0, a última versão que roda sem conta, aplica o Terraform e roda os testes. No fim ele mostra o endereço da API, no formato `http://ID.execute-api.localhost.localstack.cloud:3000/api`. Abra esse endereço no navegador para usar o front. Para desligar, rode `./local.sh parar`.
 
-Os arquivos de `localstack/` só trocam endereços e credenciais para o LocalStack e fixam o provider da AWS na versão 6.0.0, porque as versões mais novas esperam um campo de status que o LocalStack 4.14.0 não devolve.
+Os arquivos de `localstack/` trocam endereços e credenciais para o LocalStack. Eles também fixam o provider da AWS na versão 6.0.0: as versões mais novas esperam da REST API um campo de status que o LocalStack 4.14.0 não devolve.
 
 ## Testes
 
@@ -64,12 +70,10 @@ Os arquivos de `localstack/` só trocam endereços e credenciais para o LocalSta
 ./teste.sh URL_DA_API
 ```
 
-São 14 cenários com curl, conferindo código HTTP e conteúdo. Com `SIMULAR_FALHA=1` são 17: o script também tira o Serviço de Produtos do ar (troca a variável de estágio `tabelaProdutos` por uma tabela que não existe), confere o 503 ao criar pedido e o 200 ao consultar pedidos, e religa. Precisa da AWS CLI apontando para o ambiente testado.
-
-A coleção do Postman está em `docs/technorte.postman_collection.json`; ajuste a variável `baseUrl`.
+O script roda 14 cenários com curl e confere o código HTTP e o conteúdo de cada resposta. Com `SIMULAR_FALHA=1`, que é como o `local.sh` chama, entram mais 3: o Serviço de Produtos sai do ar, um pedido novo tem de dar 503 e a consulta de pedidos tem de continuar dando 200. Para derrubar o serviço, o script troca a variável de estágio `tabelaProdutos` por uma tabela que não existe. Depois ele desfaz a troca e confere que o pedido volta a dar 201. Esse modo precisa da AWS CLI apontando para o ambiente testado.
 
 ## Limitações
 
 - A API é aberta, sem autenticação. A rota de baixa está configurada com autorização IAM, mas o LocalStack gratuito não confere a assinatura.
-- A baixa de estoque e a gravação do pedido não são uma transação: se a gravação falhar depois da baixa, o estoque fica menor que o real.
+- A baixa de estoque e a gravação do pedido não são uma transação. Se a gravação falhar depois da baixa, o estoque fica menor que o real.
 - Um id de produto que não é número responde 503, porque o DynamoDB recusa a chave.
