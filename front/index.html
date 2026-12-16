@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TechNorte</title>
+<style>
+  :root { --ink:#0F1B2D; --soft:#4A5568; --line:#DDE2EA; --tint:#F1F3F7; --accent:#FF9F1C; --ok:#15803D; --bad:#B42318; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, Arial, sans-serif; color:var(--ink); background:#fff; }
+  header { background:var(--ink); color:#fff; padding:20px 32px; }
+  header h1 { margin:0; font-size:26px; }
+  main { display:grid; grid-template-columns: 1fr 1fr; gap:24px; padding:24px 32px; max-width:1200px; margin:auto; }
+  section { background:var(--tint); border:1px solid var(--line); border-radius:12px; padding:20px; }
+  h2 { margin:0 0 12px; font-size:20px; }
+  h3 { margin:20px 0 8px; font-size:16px; }
+  table { width:100%; border-collapse:collapse; font-size:15px; background:#fff; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); }
+  th { background:var(--ink); color:#fff; font-weight:600; }
+  tbody tr { cursor:pointer; }
+  tbody tr:hover { background:#FFF4E5; }
+  td.num, th.num { text-align:right; font-variant-numeric: tabular-nums; }
+  form { display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; }
+  label { display:flex; flex-direction:column; gap:4px; font-size:13px; color:var(--soft); flex:1 1 110px; }
+  label.largo { flex:2 1 200px; }
+  input, select { padding:9px 10px; border:1px solid var(--line); border-radius:8px; font-size:15px; color:var(--ink); background:#fff; }
+  button { padding:10px 18px; border:0; border-radius:8px; background:var(--accent); color:var(--ink); font-weight:700; font-size:15px; cursor:pointer; }
+  #aviso { max-width:1136px; margin:20px auto 0; padding:12px 16px; border-radius:8px; font-weight:600; display:none; }
+  #aviso.ok { display:block; background:#E7F6EC; color:var(--ok); }
+  #aviso.erro { display:block; background:#FDECEA; color:var(--bad); }
+  @media (max-width: 800px) { main { grid-template-columns:1fr; padding:16px; } #aviso { margin:16px; } }
+</style>
+</head>
+<body>
+<header><h1>TechNorte</h1></header>
+<div id="aviso" role="status"></div>
+<main>
+  <section>
+    <h2>Produtos</h2>
+    <table><thead><tr><th class="num">Código</th><th>Nome</th><th class="num">Preço</th><th class="num">Estoque</th></tr></thead><tbody id="produtos"></tbody></table>
+    <h3>Novo produto</h3>
+    <form id="formProduto">
+      <label class="largo">Nome<input name="nome" required></label>
+      <label>Preço (R$)<input name="preco" type="number" step="0.01" min="0.01" required></label>
+      <label>Estoque<input name="estoque" type="number" min="0" required></label>
+      <button>Cadastrar</button>
+    </form>
+  </section>
+  <section>
+    <h2>Pedidos</h2>
+    <table><thead><tr><th>Nº</th><th>Produto</th><th class="num">Qtd.</th><th class="num">Total</th></tr></thead><tbody id="pedidos"></tbody></table>
+    <h3>Novo pedido</h3>
+    <form id="formPedido">
+      <label class="largo">Produto<select name="produtoId" id="selProduto"></select></label>
+      <label>Quantidade<input name="quantidade" type="number" min="1" value="1" required></label>
+      <button>Fazer pedido</button>
+    </form>
+  </section>
+</main>
+<script>
+const BASE = location.pathname.replace(/\/$/, "");
+const brl = v => Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const el = (tag, txt, cls) => { const e = document.createElement(tag); e.textContent = txt; if (cls) e.className = cls; return e; };
+
+function avisar(texto, ok) {
+  const a = document.getElementById("aviso");
+  a.textContent = texto;
+  a.className = ok ? "ok" : "erro";
+}
+
+async function api(metodo, caminho, corpo) {
+  try {
+    const r = await fetch(BASE + caminho, { method: metodo, headers: { "Content-Type": "application/json" }, body: corpo ? JSON.stringify(corpo) : undefined });
+    const dados = await r.json().catch(() => null);
+    return { status: r.status, dados };
+  } catch {
+    return { status: 0, dados: { erro: "sem conexão com o servidor" } };
+  }
+}
+
+function erro(dados) {
+  const t = (dados && dados.erro) || "algo deu errado";
+  return t.charAt(0).toUpperCase() + t.slice(1) + ".";
+}
+
+const DETALHE = {
+  produtos: p => `${p.nome}: ${brl(p.preco)}, ${p.estoque} em estoque.`,
+  pedidos: p => `Pedido nº ${p.id}: ${p.quantidade} × ${p.produto}, total ${brl(p.total)}.`,
+};
+
+async function detalhar(tipo, id) {
+  const { status, dados } = await api("GET", `/${tipo}/${id}`);
+  avisar(status === 200 ? DETALHE[tipo](dados) : erro(dados), status === 200);
+}
+
+function linhas(id, itens, campos) {
+  itens.sort((a, b) => a.id - b.id);
+  document.getElementById(id).replaceChildren(...itens.map(item => {
+    const tr = document.createElement("tr");
+    tr.title = "Clique para ver os detalhes";
+    tr.onclick = () => detalhar(id, item.id);
+    campos.forEach(([f, num]) => tr.append(el("td", f(item), num ? "num" : "")));
+    return tr;
+  }));
+}
+
+async function carregarProdutos() {
+  const { status, dados } = await api("GET", "/produtos");
+  if (status !== 200) return avisar(erro(dados), false);
+  linhas("produtos", dados, [[p => p.id, true], [p => p.nome], [p => brl(p.preco), true], [p => p.estoque, true]]);
+  const sel = document.getElementById("selProduto");
+  const atual = sel.value;
+  sel.replaceChildren(...dados.map(p => { const o = el("option", `${p.nome} (${brl(p.preco)})`); o.value = p.id; return o; }));
+  if (atual) sel.value = atual;
+}
+
+async function carregarPedidos() {
+  const { status, dados } = await api("GET", "/pedidos");
+  if (status !== 200) return avisar(erro(dados), false);
+  linhas("pedidos", dados, [[p => p.id], [p => p.produto], [p => p.quantidade, true], [p => brl(p.total), true]]);
+}
+
+document.getElementById("formProduto").onsubmit = async e => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  const { status, dados } = await api("POST", "/produtos", { nome: f.get("nome").trim(), preco: Number(f.get("preco")), estoque: Number(f.get("estoque")) });
+  if (status !== 201) return avisar(erro(dados), false);
+  avisar(`Produto “${dados.nome}” cadastrado com o código ${dados.id}.`, true);
+  e.target.reset();
+  carregarProdutos();
+};
+
+document.getElementById("formPedido").onsubmit = async e => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  const { status, dados } = await api("POST", "/pedidos", { produtoId: Number(f.get("produtoId")), quantidade: Number(f.get("quantidade")) });
+  if (status !== 201) return avisar(erro(dados), false);
+  avisar(`Pedido nº ${dados.id} criado: ${dados.quantidade} × ${dados.produto}, total ${brl(dados.total)}.`, true);
+  carregarPedidos();
+  carregarProdutos();
+};
+
+carregarProdutos();
+carregarPedidos();
+</script>
+</body>
+</html>

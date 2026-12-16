@@ -1,0 +1,35 @@
+sequenceDiagram
+    autonumber
+    actor C as Cliente
+    participant G as API Gateway
+    participant SF as Step Functions (Pedidos)
+    participant PR as Produtos (DynamoDB)
+    participant DB as DynamoDB Pedidos
+    C->>G: POST /pedidos {produtoId: 1, quantidade: 2}
+    G->>G: valida o corpo (400 se inválido)
+    G->>SF: inicia o fluxo e espera a resposta
+    SF->>G: GET /produtos/1 (validação HTTP)
+    G->>PR: GetItem id = 1
+    alt Produto existe e há estoque
+        PR-->>SF: 200 OK {id: 1, nome: "Teclado", preco: 250, estoque: 10}
+        SF->>G: POST /produtos/1/baixa {quantidade: 2}
+        G->>PR: estoque = estoque - 2, só se estoque >= 2
+        PR-->>SF: 200 OK (estoque 8)
+        SF->>DB: próximo id (contador) e grava o pedido
+        SF-->>G: 201 {id: 1, produto: "Teclado", total: 500}
+        G-->>C: 201 Created (pedido salvo)
+    else Produto não encontrado
+        PR-->>SF: 404 Not Found
+        SF-->>G: 404 {erro: "produto não encontrado"}
+        G-->>C: 404 Not Found
+    else Estoque insuficiente
+        PR-->>SF: 200 OK (produto existe)
+        SF->>G: POST /produtos/1/baixa {quantidade: 999}
+        PR-->>SF: 409 (baixa recusada)
+        SF-->>G: 409 {erro: "estoque insuficiente"}
+        G-->>C: 409 Conflict
+    else Serviço de Produtos fora do ar
+        PR--xSF: falha
+        SF-->>G: 503 {erro: "serviço de produtos indisponível"}
+        G-->>C: 503 Service Unavailable
+    end
